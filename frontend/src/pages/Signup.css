@@ -1,0 +1,148 @@
+.signup-page {
+  height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: linear-gradient(135deg, #eef2ff, #ffffff);
+  font-family: "Segoe UI", sans-serif;
+}
+
+.signup-container {
+  display: flex;
+  width: 950px;
+  height: 600px;
+  background: white;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.08);
+}
+
+/* LEFT SIDE */
+.signup-form-section {
+  flex: 1;
+  padding: 60px 50px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.signup-title {
+  text-align: center;
+  margin-bottom: 30px;
+  font-weight: 700;
+  font-size: 24px;
+}
+
+/* Normal Inputs */
+.signup-input {
+  height: 48px;
+  border-radius: 10px;
+  margin-bottom: 18px;
+  border: 1px solid #dcdcdc;
+  padding: 0 12px;
+  transition: all 0.3s ease;
+}
+
+.signup-input:focus {
+  border-color: #0d6efd;
+  box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15);
+  outline: none;
+}
+
+/* Phone Input Styling */
+.react-tel-input {
+  margin-bottom: 18px;
+}
+
+.react-tel-input .form-control {
+  width: 100% !important;
+  height: 48px !important;
+  border-radius: 10px !important;
+  border: 1px solid #dcdcdc !important;
+  font-size: 14px !important;
+  padding-left: 55px !important;
+  transition: all 0.3s ease !important;
+}
+
+.react-tel-input .form-control:focus {
+  border-color: #0d6efd !important;
+  box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15) !important;
+}
+
+.react-tel-input .flag-dropdown {
+  border-radius: 10px 0 0 10px !important;
+  border: 1px solid #dcdcdc !important;
+  background: #f8f9fa !important;
+}
+
+.react-tel-input .selected-flag:hover {
+  background-color: #e9ecef !important;
+}
+
+/* Button */
+.signup-btn {
+  height: 48px;
+  border-radius: 10px;
+  font-weight: 600;
+  background: linear-gradient(135deg, #0d6efd, #3a57e8);
+  border: none;
+  transition: all 0.3s ease;
+}
+
+.signup-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 20px rgba(13, 110, 253, 0.25);
+}
+
+/* Login link */
+.login-link {
+  color: #0d6efd;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.login-link:hover {
+  text-decoration: underline;
+}
+
+/* RIGHT SIDE */
+.signup-brand-section {
+  flex: 1;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 40px;
+  text-align: center;
+}
+
+.brand-logo {
+  width: 280px;
+  margin-bottom: 25px;
+  mix-blend-mode: multiply;
+}
+
+.signup-brand-section h3 {
+  color: #0d6efd;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.signup-brand-section p {
+  color: #3a57e8;
+  font-size: 14px;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .signup-container {
+    flex-direction: column;
+    height: auto;
+    width: 95%;
+  }
+
+  .signup-brand-section {
+    display: none;
+  }
+}

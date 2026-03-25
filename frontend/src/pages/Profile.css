@@ -1,0 +1,145 @@
+/* ===============================
+   PAGE BACKGROUND
+================================ */
+.profile-container {
+  background: #f4f6f9;
+  min-height: 100vh;
+  font-family: "Segoe UI", Arial, sans-serif;
+  padding-bottom: 60px;
+}
+
+/* ===============================
+   HEADER
+================================ */
+.profile-header {
+  background: #ffffff;
+  padding: 18px 20px;
+  font-size: 20px;
+  font-weight: 600;
+  border-bottom: 1px solid #eaeaea;
+  letter-spacing: 0.5px;
+}
+
+/* ===============================
+   USER CARD
+================================ */
+.user-card {
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  padding: 20px;
+  margin-top: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.avatar {
+  width: 65px;
+  height: 65px;
+  background: linear-gradient(135deg, #ff3f6c, #ff6a88);
+  color: #ffffff;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: bold;
+  margin-right: 15px;
+}
+
+.user-info h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.sub-text {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #777;
+}
+
+/* ===============================
+   QUICK OPTIONS (TOP CARDS)
+================================ */
+.quick-options {
+  display: flex;
+  gap: 15px;
+  padding: 15px;
+}
+
+.option-box {
+  flex: 1;
+  background: #ffffff;
+  padding: 20px;
+  text-align: center;
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  transition: 0.3s ease;
+  font-weight: 500;
+}
+
+.option-box:hover {
+  transform: translateY(-6px);
+}
+
+/* ===============================
+   SECTION CONTAINER
+================================ */
+.section {
+  background: #ffffff;
+  margin-top: 15px;
+  padding: 15px 0;
+}
+
+.section h4 {
+  margin: 0 20px 10px;
+  font-size: 14px;
+  color: #666;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+/* ===============================
+   MENU ITEMS
+================================ */
+.list-item {
+  padding: 16px 20px;
+  border-bottom: 1px solid #f0f0f0;
+  cursor: pointer;
+  transition: 0.2s;
+  font-size: 14px;
+}
+
+.list-item:last-child {
+  border-bottom: none;
+}
+
+.list-item:hover {
+  background: #fafafa;
+  color: #ff3f6c;
+}
+
+/* ===============================
+   LOGOUT BUTTON
+================================ */
+.logout-section {
+  padding: 30px 20px;
+}
+
+.logout-btn {
+  width: 100%;
+  padding: 14px;
+  background: linear-gradient(135deg, #ff416c, #ff4b2b);
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.3s ease;
+  font-size: 15px;
+}
+
+.logout-btn:hover {
+  transform: scale(1.04);
+  box-shadow: 0 6px 15px rgba(255, 65, 108, 0.3);
+}

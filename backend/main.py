@@ -1,0 +1,99 @@
+from dotenv import load_dotenv
+load_dotenv()
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from app.database.db import engine, Base
+
+# ==========================================
+# 🔥 IMPORT ALL MODELS (VERY IMPORTANT)
+# ==========================================
+from app.models.product import Product
+from app.models.variant import Variant
+from app.models.user import User
+#from app.models.platform_sync_logs import PlatformSyncLog   # ✅ FIX ADDED
+
+# ==========================================
+# IMPORT ROUTERS
+# ==========================================
+from app.routes import product_routes
+from app.routes import auth_routes
+from app.routes import category_routes
+from app.routes import shopify_routes
+from app.routes.variant_routes import router as variant_router
+
+# ==========================================
+# ✅ Initialize FastAPI App
+# ==========================================
+app = FastAPI(
+    title="Omni Platform API",
+    description="Backend API for Omni Commerce Platform",
+    version="1.0.0"
+)
+
+# ==========================================
+# ✅ CORS (Allow React Frontend)
+# ==========================================
+origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173"
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ==========================================
+# 🔥 CREATE TABLES (NOW WORKS FOR ALL MODELS)
+# ==========================================
+Base.metadata.create_all(bind=engine)
+
+# ==========================================
+# 🔥 Mount Static Uploads Folder
+# ==========================================
+app.mount(
+    "/uploads",
+    StaticFiles(directory="uploads"),
+    name="uploads"
+)
+
+# ==========================================
+# ✅ Include Routers
+# ==========================================
+app.include_router(
+    auth_routes.router,
+    tags=["Authentication"]
+)
+
+app.include_router(
+    product_routes.router,
+    tags=["Products"]
+)
+
+app.include_router(
+    category_routes.router,
+    tags=["Categories"]
+)
+app.include_router(variant_router)
+
+app.include_router(
+    shopify_routes.router,
+    tags=["Shopify"]
+)
+
+# ==========================================
+# ✅ Root Test Route
+# ==========================================
+@app.get("/")
+def root():
+    return {
+        "message": "FastAPI connected to MySQL successfully 🚀",
+        "service": "Omni Platform Backend",
+        "status": "running"
+    }
