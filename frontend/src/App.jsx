@@ -22,7 +22,7 @@ import ProductFilter from "./pages/ProductFilter";
 import VariantPage from "./pages/VariantPage";
 import Categories from "./pages/Categories";
 import AdminManagement from "./pages/AdminManagement";
-
+import PublishStatus from "./pages/PublishStatus";
 // ============================
 // Layout Wrapper
 // ============================
@@ -204,7 +204,14 @@ function App() {
               </ProtectedRoute>
             }
           />
-
+          
+          <Route 
+            path="/publish-status" 
+              element={
+              <PublishStatus />
+            } 
+          />
+          
           <Route
             path="*"
             element={<div style={{ padding: "30px" }}>Page Not Found</div>}

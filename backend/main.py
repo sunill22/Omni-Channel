@@ -14,7 +14,7 @@ from app.models.product import Product
 from app.models.variant import Variant
 from app.models.user import User
 #from app.models.platform_sync_logs import PlatformSyncLog   # ✅ FIX ADDED
-
+from app.models.order import Order
 # ==========================================
 # IMPORT ROUTERS
 # ==========================================
@@ -23,6 +23,9 @@ from app.routes import auth_routes
 from app.routes import category_routes
 from app.routes import shopify_routes
 from app.routes.variant_routes import router as variant_router
+from app.routes.telegram_routes import router as telegram_router
+
+
 
 # ==========================================
 # ✅ Initialize FastAPI App
@@ -77,6 +80,12 @@ app.include_router(
 )
 
 app.include_router(
+    telegram_router,
+    prefix="/telegram",
+    tags=["Telegram"]
+)
+
+app.include_router(
     category_routes.router,
     tags=["Categories"]
 )
@@ -97,3 +106,7 @@ def root():
         "service": "Omni Platform Backend",
         "status": "running"
     }
+
+@app.get("/publish-status")
+def publish_status():
+    return {"status": "ok"}

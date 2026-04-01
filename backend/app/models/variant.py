@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, TIMESTAMP
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, TIMESTAMP, TEXT
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database.db import Base
@@ -48,7 +48,7 @@ class Variant(Base):
     stock = Column(Integer, default=0, nullable=False)
 
     image = Column(String(255), nullable=True)
-
+    product = relationship("Product", back_populates="variants")
     # ✅ ADD THIS (CRITICAL FOR SHOPIFY SYNC)
     shopify_variant_id = Column(String(255), nullable=True)
 

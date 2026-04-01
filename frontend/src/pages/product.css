@@ -169,3 +169,36 @@
 .custom-actions-menu .text-danger:hover {
   background-color: #fff5f5;
 }
+.selected-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #ddd;
+}
+
+.selected-card img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.selected-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.selected-info small {
+  color: gray;
+}
+
+.selected-card button {
+  margin-left: auto;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: red;
+}

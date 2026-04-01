@@ -11,7 +11,7 @@ const PlatformSync = () => {
   const [selectedProducts, setSelectedProducts] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  // ================= PLATFORM SELECT HANDLER =================
+  // ================= PLATFORM SELECT =================
   const handlePlatformChange = (e) => {
     const value = e.target.value;
 
@@ -22,7 +22,7 @@ const PlatformSync = () => {
     );
   };
 
-  // ================= SEARCH PRODUCTS =================
+  // ================= SEARCH =================
   const handleSearch = async () => {
     try {
       if (!search) {
@@ -32,7 +32,6 @@ const PlatformSync = () => {
 
       const res = await API.get(`/products?search=${search}`);
       setResults(res.data);
-
     } catch (err) {
       console.error(err);
       alert("Error fetching products");
@@ -41,20 +40,22 @@ const PlatformSync = () => {
 
   // ================= SELECT PRODUCT =================
   const toggleSelect = (product) => {
-    const exists = selectedProducts.find(p => p.id === product.id);
+    const exists = selectedProducts.find((p) => p.id === product.id);
 
     if (exists) {
-      setSelectedProducts(selectedProducts.filter(p => p.id !== product.id));
+      setSelectedProducts(
+        selectedProducts.filter((p) => p.id !== product.id)
+      );
     } else {
       setSelectedProducts([...selectedProducts, product]);
     }
   };
 
-  // ================= PUSH SINGLE =================
+  // ================= PUSH =================
   const handlePush = async () => {
     try {
-      if (!platforms.includes("shopify")) {
-        alert("Select Shopify platform");
+      if (!platforms.includes("shopify") && !platforms.includes("telegram")) {
+        alert("Select at least one platform");
         return;
       }
 
@@ -65,14 +66,22 @@ const PlatformSync = () => {
 
       setLoading(true);
 
-      for (let p of selectedProducts) {
-        await API.post(
-          `/shopify/push/${p.id}`,
-          {},
-          {
+      // ✅ SHOPIFY PUSH
+      if (platforms.includes("shopify")) {
+        for (let p of selectedProducts) {
+          await API.post(`/shopify/push/${p.id}`, {}, {
             headers: { Authorization: `Bearer ${token}` }
-          }
-        );
+          });
+        }
+      }
+
+      // ✅ TELEGRAM PUSH (🔥 NEW)
+      if (platforms.includes("telegram")) {
+        const product_ids = selectedProducts.map(p => p.id);
+
+        await API.post(`/telegram/push-to-telegram`, product_ids, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
       }
 
       alert("✅ Products pushed successfully");
@@ -88,8 +97,8 @@ const PlatformSync = () => {
   // ================= BULK PUSH =================
   const handleBulkPush = async () => {
     try {
-      if (!platforms.includes("shopify")) {
-        alert("Select Shopify platform");
+      if (!platforms.includes("shopify") && !platforms.includes("telegram")) {
+        alert("Select at least one platform");
         return;
       }
 
@@ -102,13 +111,19 @@ const PlatformSync = () => {
 
       const product_ids = selectedProducts.map(p => p.id);
 
-      await API.post(
-        "/shopify/push-multiple",
-        { product_ids },
-        {
+      // ✅ SHOPIFY BULK
+      if (platforms.includes("shopify")) {
+        await API.post("/shopify/push-multiple", { product_ids }, {
           headers: { Authorization: `Bearer ${token}` }
-        }
-      );
+        });
+      }
+
+      // ✅ TELEGRAM BULK (🔥 NEW)
+      if (platforms.includes("telegram")) {
+        await API.post("/telegram/push-to-telegram", product_ids, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+      }
 
       alert("✅ Bulk push successful");
 
@@ -120,115 +135,125 @@ const PlatformSync = () => {
     }
   };
 
- // ================= BULK UPDATE =================
-const handleBulkUpdate = async () => {
-  try {
-    if (!selectedProducts || selectedProducts.length === 0) {
-      alert("Select at least one product");
-      return;
+  // ================= BULK UPDATE =================
+  const handleBulkUpdate = async () => {
+    try {
+      if (!selectedProducts.length) {
+        alert("Select at least one product");
+        return;
+      }
+
+      setLoading(true);
+
+      const product_ids = selectedProducts.map(p => p.id);
+
+      // ✅ SHOPIFY UPDATE
+      if (platforms.includes("shopify")) {
+        await API.put("/shopify/update", { product_ids }, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+      }
+
+      // ✅ TELEGRAM UPDATE (🔥 NEW)
+      if (platforms.includes("telegram")) {
+        for (let id of product_ids) {
+          await API.put(`/telegram/update-to-telegram/${id}`, {}, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+        }
+      }
+
+      alert("✅ Bulk update successful");
+
+    } catch (err) {
+      console.error(err);
+      alert("❌ Bulk update failed");
+    } finally {
+      setLoading(false);
     }
+  };
 
-    setLoading(true);
-
-    const productIds = selectedProducts.map(p => p.id);
-
-    const payload = {
-      product_ids: productIds
-    };
-
-    await API.put("/shopify/update", payload, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-
-    alert("✅ Bulk update successful");
-
-  } catch (err) {
-    console.error(err);
-    alert("❌ Bulk update failed");
-  } finally {
-    setLoading(false);
-  }
-};
-  
-// ================= BULK DELETE =================
+  // ================= BULK DELETE =================
   const handleBulkDelete = async () => {
   try {
-    if (selectedProducts.length === 0) {
+    if (!selectedProducts.length) {
       alert("Select at least one product");
       return;
     }
 
     setLoading(true);
 
-    const ids = selectedProducts.map(p => Number(p.id));
+    const product_ids = selectedProducts.map(p => p.id);
 
-    const res = await API.post("/products/bulk-delete", { ids });
-
-    const { deleted, failed } = res.data;
-
-    if (failed && failed.length > 0) {
-      alert(`⚠️ Some products failed (${failed.length})`);
-    } else {
-      alert("✅ Products deleted successfully");
+    // ================= TELEGRAM DELETE =================
+    if (platforms.includes("telegram")) {
+      for (let id of product_ids) {
+        await API.delete(`/delete-from-telegram/${id}`);
+      }
     }
 
-    setResults(prev => prev.filter(p => !deleted.includes(p.id)));
+    // ================= SHOPIFY DELETE (🔥 FIXED) =================
+    if (platforms.includes("shopify")) {
+      await API.delete("/shopify/delete", {
+        data: { product_ids }
+      });
+    }
+
+    // ✅ DO NOT REMOVE FROM DB/UI
     setSelectedProducts([]);
+
+    alert("✅ Deleted from selected platforms only");
 
   } catch (err) {
     console.error(err);
-    alert("❌ Bulk delete failed");
+    alert("❌ Delete failed");
   } finally {
     setLoading(false);
   }
 };
+
   return (
-    <div className="platform-sync-container">
+    <div className="platform-container">
 
-      <h2>Platform Sync</h2>
+      <h2>Bulk Product Upload</h2>
 
-      {/* ================= PLATFORM SELECT ================= */}
-      <div className="mb-3">
+      {/* ================= PLATFORM ================= */}
+      <div className="platform-box">
         <label>
-          <input
-            type="checkbox"
-            value="shopify"
+          <input type="checkbox" value="shopify"
             checked={platforms.includes("shopify")}
             onChange={handlePlatformChange}
           />
           Shopify
         </label>
 
-        <br />
+        {/* ✅ TELEGRAM ADDED */}
+        <label>
+          <input type="checkbox" value="telegram"
+            checked={platforms.includes("telegram")}
+            onChange={handlePlatformChange}
+          />
+          Telegram
+        </label>
 
         <label>
-          <input
-            type="checkbox"
-            value="amazon"
+          <input type="checkbox" value="amazon"
             checked={platforms.includes("amazon")}
             onChange={handlePlatformChange}
           />
           Amazon
         </label>
 
-        <br />
-
         <label>
-          <input
-            type="checkbox"
-            value="facebook"
+          <input type="checkbox" value="facebook"
             checked={platforms.includes("facebook")}
             onChange={handlePlatformChange}
           />
           Facebook
         </label>
 
-        <br />
-
         <label>
-          <input
-            type="checkbox"
-            value="lazada"
+          <input type="checkbox" value="lazada"
             checked={platforms.includes("lazada")}
             onChange={handlePlatformChange}
           />
@@ -240,46 +265,74 @@ const handleBulkUpdate = async () => {
       <div className="search-box">
         <input
           type="text"
-          placeholder="Search product..."
+          placeholder="Type product name..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <button onClick={handleSearch}>Search</button>
       </div>
+      
+      {/* ================= SELECTED PRODUCTS ================= */}
+      {selectedProducts.length > 0 && (
+        <div className="selected-box">
+          <h4>Selected Products ({selectedProducts.length})</h4>
 
-      {/* ================= RESULTS ================= */}
-      {results.length > 0 && (
-        <div className="results">
-          {results.map((p) => (
-            <div key={p.id} className="product-item">
-              <input
-                type="checkbox"
-                onChange={() => toggleSelect(p)}
-              />
-              {p.name}
-            </div>
-          ))}
+          <div className="selected-list">
+            {selectedProducts.map((p) => {
+
+              const image =
+                p?.image_url && p.image_url.startsWith("http")
+                  ? p.image_url
+                  : p?.image_url
+                  ? `http://127.0.0.1:8000/${p.image_url.replace(/^\/+/, "")}`
+                  : "https://via.placeholder.com/50";
+              const sku = p?.sku || "N/A";
+
+              return (
+                <div key={p.id} className="selected-card">
+                  <img src={image} alt={p.name} />
+
+                  <div className="selected-info">
+                    <strong>{p.name}</strong>
+                    <small>SKU: {sku}</small>
+                  </div>
+
+                  <button onClick={() => toggleSelect(p)}>✖</button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* ================= ACTIONS ================= */}
-      {selectedProducts.length > 0 && (
-        <div className="actions">
-          <button onClick={handlePush} disabled={loading}>
-            {loading ? "Pushing..." : "Push Selected"}
-          </button>
+      {/* ================= ACTION BUTTONS ================= */}
+      <div className="action-buttons">
+        <button className="blue" onClick={handleBulkPush}>
+          Bulk Upload
+        </button>
 
-          <button onClick={handleBulkPush} disabled={loading}>
-            {loading ? "Processing..." : "Bulk Push"}
-          </button>
+        <button className="green" onClick={handleBulkUpdate}>
+          Bulk Update
+        </button>
 
-          <button onClick={handleBulkUpdate} disabled={loading}>
-            {loading ? "Updating..." : "Bulk Update"}
-          </button>
+        <button className="red" onClick={handleBulkDelete}>
+          Bulk Delete
+        </button>
+      </div>
 
-          <button onClick={handleBulkDelete} disabled={loading}>
-            {loading ? "Deleting..." : "Bulk Delete"}
-          </button>
+      {/* ================= RESULTS ================= */}
+      {results.length > 0 && (
+        <div className="results-box">
+          {results.map((p) => (
+            <div key={p.id} className="product-row">
+              <input
+                type="checkbox"
+                checked={selectedProducts.some(sp => sp.id === p.id)}
+                onChange={() => toggleSelect(p)}
+              />
+              <span>{p.name}</span>
+            </div>
+          ))}
         </div>
       )}
 

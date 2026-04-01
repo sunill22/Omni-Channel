@@ -16,6 +16,7 @@ class ProductBase(BaseModel):
     price: Decimal
     stock: int
     image_url: Optional[str] = None
+
     # ✅ NEW: platforms field to support multi-selection
     platforms: Optional[List[str]] = []
 
@@ -53,3 +54,5 @@ class ProductResponse(ProductBase):
 
     class Config:
         from_attributes = True
+
+        

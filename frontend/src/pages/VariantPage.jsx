@@ -8,6 +8,7 @@ const VariantPage = ({ productId }) => {
     variant_value: "",
     description: "",
     price: "",
+    stock: "",              // ✅ FIX: added
     image: ""
   });
 
@@ -21,6 +22,8 @@ const VariantPage = ({ productId }) => {
   const handleSubmit = async () => {
     await API.post("/variants", {
       ...form,
+      price: Number(form.price) || 0,   // ✅ FIX
+      stock: Number(form.stock) || 0,   // ✅ FIX
       product_id: productId
     });
 
@@ -31,10 +34,23 @@ const VariantPage = ({ productId }) => {
     <div className="variant-container">
       <h2>Add Variant</h2>
 
-      <input name="variant_name" placeholder="Variant Name (Size/Color)" onChange={handleChange}/>
-      <input name="variant_value" placeholder="Variant Value (M/L/Red)" onChange={handleChange}/>
+      <label>Variant Name</label>
+      <input name="variant_name" placeholder="Size / Color" onChange={handleChange}/>
+
+      <label>Variant Value</label>
+      <input name="variant_value" placeholder="M / L / Red" onChange={handleChange}/>
+
+      <label>Description</label>
       <input name="description" placeholder="Description" onChange={handleChange}/>
-      <input name="price" placeholder="Price" onChange={handleChange}/>
+
+      <label>Price</label>
+      <input name="price" type="number" placeholder="Price" onChange={handleChange}/>
+
+      {/* ✅ FIX ADDED */}
+      <label>Stock</label>
+      <input name="stock" type="number" placeholder="Stock" onChange={handleChange}/>
+
+      <label>Image URL</label>
       <input name="image" placeholder="Image URL" onChange={handleChange}/>
 
       <button onClick={handleSubmit}>Save Variant</button>

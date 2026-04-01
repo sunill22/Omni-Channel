@@ -85,6 +85,9 @@ def update_default_variant(default_variant_id, price, sku):
     requests.put(url, headers=get_headers(), json=payload)
 
 
+# =========================
+# PUSH PRODUCT TO SHOPIFY (FINAL FIXED)
+# =========================
 @router.post("/shopify/push/{product_id}")
 def push_product_to_shopify(
     product_id: int,
@@ -115,6 +118,9 @@ def push_product_to_shopify(
     image_url = product.image_url
     first_variant = product.variants[0]
 
+    # =========================
+    # CREATE PRODUCT
+    # =========================
     response = create_shopify_product(
         title=product.name,
         description=product.description or "",
@@ -135,9 +141,15 @@ def push_product_to_shopify(
 
     default_variant = product_data["variants"][0]
 
+    # =========================
+    # SAVE FIRST VARIANT ID (🔥 CRITICAL)
+    # =========================
     first_variant.shopify_variant_id = str(default_variant["id"])
     db.commit()
 
+    print("✅ FIRST VARIANT SAVED:", first_variant.shopify_variant_id)
+
+    # UPDATE DEFAULT VARIANT
     update_default_variant(
         default_variant["id"],
         first_variant.price,
@@ -149,11 +161,13 @@ def push_product_to_shopify(
         first_variant.stock
     )
 
+    # =========================
     # FIRST VARIANT IMAGE
+    # =========================
     if first_variant.image:
         img_url = f"{SHOP_URL}/admin/api/{API_VERSION}/products/{shopify_id}/images.json"
 
-        res = requests.post(
+        requests.post(
             img_url,
             headers=get_headers(),
             json={
@@ -164,11 +178,9 @@ def push_product_to_shopify(
             }
         )
 
-        print("First Variant Image:", res.json())
-
-    # CREATE REMAINING VARIANTS
-    updated_variants = []
-
+    # =========================
+    # CREATE REMAINING VARIANTS (🔥 FIXED)
+    # =========================
     for v in product.variants[1:]:
 
         variant_res = create_shopify_variant(
@@ -180,14 +192,20 @@ def push_product_to_shopify(
         )
 
         if variant_res["status_code"] not in [200, 201]:
-            print("Variant failed:", variant_res["response"])
+            print("❌ Variant failed:", variant_res["response"])
             continue
 
         variant_data = variant_res["response"]["variant"]
-        shopify_variant_id = variant_data.get("id")
 
-        updated_variants.append((v, shopify_variant_id))
+        # 🔥 SAVE IMMEDIATELY (NO LIST)
+        v.shopify_variant_id = str(variant_data["id"])
+        db.commit()
 
+        print("✅ VARIANT SAVED:", v.shopify_variant_id)
+
+        # =========================
+        # VARIANT IMAGE
+        # =========================
         if v.image:
             img_url = f"{SHOP_URL}/admin/api/{API_VERSION}/products/{shopify_id}/images.json"
 
@@ -197,15 +215,11 @@ def push_product_to_shopify(
                 json={
                     "image": {
                         "src": v.image,
-                        "variant_ids": [shopify_variant_id]
+                        "variant_ids": [variant_data["id"]]
                     }
                 }
             )
 
-    for db_variant, shopify_vid in updated_variants:
-        db_variant.shopify_variant_id = str(shopify_vid)
-
-    db.commit()
     db.refresh(product)
 
     return {
@@ -337,27 +351,48 @@ def delete_shopify_products(payload: BulkIdsRequest, db: Session = Depends(get_d
 
         product = db.query(Product).filter(Product.id == pid).first()
 
+        # ❌ Not found or not synced
         if not product or not product.shopify_product_id:
-            failed.append({"id": pid})
+            failed.append({"id": pid, "reason": "Not synced or not found"})
             continue
 
-        url = f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}.json"
+        try:
+            url = f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}.json"
 
-        response = requests.delete(url, headers=get_headers())
+            response = requests.delete(url, headers=get_headers())
 
-        if response.status_code == 200:
-            product.shopify_product_id = None
-            deleted.append(pid)
-        else:
-            failed.append({"id": pid})
+            # 🔥 DEBUG LOG (VERY IMPORTANT)
+            print(f"🗑️ Deleting Product ID {pid} → Shopify Response:", response.status_code, response.text)
 
-    db.commit()
+            # ✅ FIX: Shopify can return 200 OR 204
+            if response.status_code in [200, 204]:
 
-    return {"deleted": deleted, "failed": failed}
+                # ✅ ONLY REMOVE PLATFORM LINK (DO NOT DELETE DB PRODUCT)
+                product.shopify_product_id = None
+                db.commit()
+
+                deleted.append(pid)
+
+            else:
+                failed.append({
+                    "id": pid,
+                    "error": response.text
+                })
+
+        except Exception as e:
+            failed.append({
+                "id": pid,
+                "error": str(e)
+            })
+
+    return {
+        "deleted": deleted,
+        "failed": failed
+    }
 
 
 # =========================
-# UPDATE BULK (🔥 FULL FIX)
+# UPDATE BULK (🔥 FINAL FIXED)
 # =========================
 @router.put("/shopify/update")
 def update_shopify_products(payload: BulkIdsRequest, db: Session = Depends(get_db)):
@@ -382,7 +417,7 @@ def update_shopify_products(payload: BulkIdsRequest, db: Session = Depends(get_d
 
         try:
             # =========================
-            # UPDATE PRODUCT (NO IMAGE HERE ❌)
+            # UPDATE PRODUCT (NO IMAGE ❌)
             # =========================
             product_url = f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}.json"
 
@@ -397,7 +432,7 @@ def update_shopify_products(payload: BulkIdsRequest, db: Session = Depends(get_d
             })
 
             # =========================
-            # GET LOCATION (for inventory)
+            # GET LOCATION
             # =========================
             location_res = requests.get(
                 f"{SHOP_URL}/admin/api/{API_VERSION}/locations.json",
@@ -407,106 +442,128 @@ def update_shopify_products(payload: BulkIdsRequest, db: Session = Depends(get_d
             location_id = location_res.json()["locations"][0]["id"]
 
             # =========================
-# 🔥 FIX VARIANT IMAGE + PRICE + STOCK (FINAL)
-# =========================
-for variant in product.variants:
+            # 🔥 LOOP VARIANTS (FIXED)
+            # =========================
+            for variant in product.variants:
 
-    if not variant.shopify_variant_id:
-        continue
+                if not variant.shopify_variant_id:
+                    continue
 
-    # =========================
-    # UPDATE PRICE
-    # =========================
-    requests.put(
-        f"{SHOP_URL}/admin/api/{API_VERSION}/variants/{variant.shopify_variant_id}.json",
-        headers=get_headers(),
-        json={
-            "variant": {
-                "id": variant.shopify_variant_id,
-                "price": str(variant.price)
-            }
-        }
-    )
-
-    # =========================
-    # UPDATE INVENTORY (🔥 IMPORTANT)
-    # =========================
-    inv_res = requests.get(
-        f"{SHOP_URL}/admin/api/{API_VERSION}/variants/{variant.shopify_variant_id}.json",
-        headers=get_headers()
-    )
-
-    if inv_res.status_code == 200:
-        inventory_item_id = inv_res.json()["variant"]["inventory_item_id"]
-
-        # enable tracking
-        requests.put(
-            f"{SHOP_URL}/admin/api/{API_VERSION}/inventory_items/{inventory_item_id}.json",
-            headers=get_headers(),
-            json={
-                "inventory_item": {
-                    "id": inventory_item_id,
-                    "tracked": True
-                }
-            }
-        )
-
-        # set stock
-        requests.post(
-            f"{SHOP_URL}/admin/api/{API_VERSION}/inventory_levels/set.json",
-            headers=get_headers(),
-            json={
-                "location_id": 1,  # ⚠️ replace with real location_id if needed
-                "inventory_item_id": inventory_item_id,
-                "available": variant.stock
-            }
-        )
-
-    # =========================
-    # 🔥 FIX VARIANT IMAGE (NO DUPLICATE)
-    # =========================
-    if variant.image:
-
-        # STEP 1: GET EXISTING IMAGES
-        img_list_res = requests.get(
-            f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images.json",
-            headers=get_headers()
-        )
-
-        existing_images = img_list_res.json().get("images", [])
-
-        image_id = None
-
-        # STEP 2: CHECK IF IMAGE ALREADY EXISTS
-        for img in existing_images:
-            if img.get("src") == variant.image:
-                image_id = img.get("id")
-                break
-
-        # STEP 3: IF NOT EXISTS → UPLOAD
-        if not image_id:
-            img_res = requests.post(
-                f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images.json",
-                headers=get_headers(),
-                json={
-                    "image": {
-                        "src": variant.image
+                # =========================
+                # UPDATE PRICE
+                # =========================
+                requests.put(
+                    f"{SHOP_URL}/admin/api/{API_VERSION}/variants/{variant.shopify_variant_id}.json",
+                    headers=get_headers(),
+                    json={
+                        "variant": {
+                            "id": variant.shopify_variant_id,
+                            "price": str(variant.price)
+                        }
                     }
-                }
-            )
+                )
 
-            if img_res.status_code in [200, 201]:
-                image_id = img_res.json()["image"]["id"]
+                # =========================
+                # UPDATE STOCK
+                # =========================
+                inv_res = requests.get(
+                    f"{SHOP_URL}/admin/api/{API_VERSION}/variants/{variant.shopify_variant_id}.json",
+                    headers=get_headers()
+                )
 
-        # STEP 4: LINK IMAGE TO VARIANT (🔥 MOST IMPORTANT)
-        if image_id:
-            requests.put(
-                f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images/{image_id}.json",
-                headers=get_headers(),
-                json={
-                    "image": {
-                        "id": image_id,
-                        "variant_ids": [variant.shopify_variant_id]
-                    }
-                }
-            )
+                if inv_res.status_code == 200:
+                    inventory_item_id = inv_res.json()["variant"]["inventory_item_id"]
+
+                    requests.put(
+                        f"{SHOP_URL}/admin/api/{API_VERSION}/inventory_items/{inventory_item_id}.json",
+                        headers=get_headers(),
+                        json={
+                            "inventory_item": {
+                                "id": inventory_item_id,
+                                "tracked": True
+                            }
+                        }
+                    )
+
+                    requests.post(
+                        f"{SHOP_URL}/admin/api/{API_VERSION}/inventory_levels/set.json",
+                        headers=get_headers(),
+                        json={
+                            "location_id": location_id,
+                            "inventory_item_id": inventory_item_id,
+                            "available": variant.stock
+                        }
+                    )
+
+                # =========================
+                # 🔥 FIX VARIANT IMAGE ICON (FINAL)
+                # =========================
+                if variant.image:
+
+                    img_list_res = requests.get(
+                        f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images.json",
+                        headers=get_headers()
+                    )
+
+                    existing_images = img_list_res.json().get("images", [])
+
+                    image_id = None
+
+                    # STEP 1: find matching image (by src contains)
+                    for img in existing_images:
+                        if variant.image.split("/")[-1] in img.get("src", ""):
+                            image_id = img.get("id")
+
+                            # ✅ ALWAYS LINK (IMPORTANT FIX)
+                            requests.put(
+                                f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images/{image_id}.json",
+                                headers=get_headers(),
+                                json={
+                                    "image": {
+                                        "id": image_id,
+                                        "variant_ids": [variant.shopify_variant_id]
+                                    }
+                                }
+                            )
+                            break
+
+                    # STEP 2: if not found → upload + link
+                    if not image_id:
+                        img_res = requests.post(
+                            f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images.json",
+                            headers=get_headers(),
+                            json={
+                                "image": {
+                                    "src": variant.image
+                                }
+                            }
+                        )
+
+                        if img_res.status_code in [200, 201]:
+                            image_id = img_res.json().get("image", {}).get("id")
+
+                            # ✅ LINK AFTER UPLOAD
+                            requests.put(
+                                f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images/{image_id}.json",
+                                headers=get_headers(),
+                                json={
+                                    "image": {
+                                        "id": image_id,
+                                        "variant_ids": [variant.shopify_variant_id]
+                                    }
+                                }
+                            )
+
+            # ✅ SUCCESS
+            updated.append(pid)
+
+        except Exception as e:
+            failed.append({
+                "id": pid,
+                "error": str(e)
+            })
+
+    return {
+        "updated": updated,
+        "failed": failed
+    }

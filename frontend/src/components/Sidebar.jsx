@@ -25,7 +25,10 @@ const Sidebar = () => {
     { name: "Customers", path: "/customers", roles: ["ADMIN", "SUPER_ADMIN"] },
 
     // ✅ PLATFORM SYNC
-    { name: "Platform Sync", path: "/platform-sync", roles: ["ADMIN", "SUPER_ADMIN"] }
+    { name: "Platform Sync", path: "/platform-sync", roles: ["ADMIN", "SUPER_ADMIN"] },
+
+    // ✅ NEW: PUBLISH STATUS (ADDED ONLY THIS)
+    { name: "Publish Status", path: "/publish-status", roles: ["ADMIN", "SUPER_ADMIN"] }
   ];
 
   // ================= ACTIVE CHECK =================

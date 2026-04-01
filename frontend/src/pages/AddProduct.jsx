@@ -28,7 +28,7 @@ const AddProduct = () => {
   const fetchCategories = async () => {
     try {
       const res = await API.get("/categories", {
-        headers: { Authorization: `Bearer ${token}` } // ✅ FIX: auth header added
+        headers: { Authorization: `Bearer ${token}` }
       });
       setCategories(res.data);
     } catch (error) {
@@ -72,7 +72,7 @@ const AddProduct = () => {
   // ================= INPUT HANDLERS =================
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value })); // ✅ safer update
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleFileChange = (e) => {
@@ -117,9 +117,6 @@ const AddProduct = () => {
     data.append("stock", Number(formData.stock) || 0);
     data.append("description", formData.description || "");
 
-    // ✅ IMPORTANT FIX
-  formData.append("platforms", JSON.stringify(platforms));
-  
     if (image) data.append("image", image);
 
     try {
@@ -152,7 +149,7 @@ const AddProduct = () => {
     }
   };
 
-  // ================= FIXED VARIANT SUBMIT =================
+  // ================= VARIANT SUBMIT =================
   const handleSubmitVariants = async () => {
     try {
       if (!createdProductId) {
@@ -163,7 +160,6 @@ const AddProduct = () => {
       const newVariants = variants.filter(v => !v.id);
       const existingVariants = variants.filter(v => v.id);
 
-      // ✅ CREATE NEW VARIANTS
       for (let variant of newVariants) {
         const formData = new FormData();
 
@@ -182,7 +178,6 @@ const AddProduct = () => {
         });
       }
 
-      // ✅ UPDATE EXISTING VARIANTS (ONLY PRICE + STOCK)
       if (existingVariants.length > 0) {
         await API.put(
           `/products/${createdProductId}/full-update`,
@@ -219,10 +214,13 @@ const AddProduct = () => {
       {!showVariantForm && (
         <form onSubmit={handleSubmitProduct} className="card p-4">
 
-          <input name="name" placeholder="Name" value={formData.name} onChange={handleChange} className="form-control mb-2" required />
+          <label>Name</label>
+          <input name="name" value={formData.name} onChange={handleChange} className="form-control mb-2" required />
 
-          <input name="brand" placeholder="Brand" value={formData.brand} onChange={handleChange} className="form-control mb-2" />
+          <label>Brand</label>
+          <input name="brand" value={formData.brand} onChange={handleChange} className="form-control mb-2" />
 
+          <label>Category</label>
           <select name="category" value={formData.category} onChange={handleChange} className="form-control mb-2">
             <option value="">Select Category</option>
             {categories.map(cat => (
@@ -230,11 +228,21 @@ const AddProduct = () => {
             ))}
           </select>
 
-          <input type="number" name="price" value={formData.price} onChange={handleChange} className="form-control mb-2" required />
-          <input type="number" name="stock" value={formData.stock} onChange={handleChange} className="form-control mb-2" required />
+          {/* ✅ SHOW ONLY IN EDIT MODE */}
+          {editProduct && (
+            <>
+              <label>Price</label>
+              <input type="number" name="price" value={formData.price} onChange={handleChange} className="form-control mb-2" required />
 
+              <label>Stock</label>
+              <input type="number" name="stock" value={formData.stock} onChange={handleChange} className="form-control mb-2" required />
+            </>
+          )}
+
+          <label>Description</label>
           <textarea name="description" value={formData.description} onChange={handleChange} className="form-control mb-2" />
 
+          <label>Product Image</label>
           <input type="file" onChange={handleFileChange} className="form-control mb-2" />
 
           <button className="btn btn-success">
@@ -251,11 +259,19 @@ const AddProduct = () => {
           {variants.map((v, i) => (
             <div key={i} className="border p-2 mb-2">
 
-              <input value={v.variant_name} onChange={(e)=>updateVariant(i,"variant_name",e.target.value)} className="form-control mb-1" placeholder="Name" />
-              <input value={v.variant_value} onChange={(e)=>updateVariant(i,"variant_value",e.target.value)} className="form-control mb-1" placeholder="Value" />
+              <label>Variant Name</label>
+              <input value={v.variant_name} onChange={(e)=>updateVariant(i,"variant_name",e.target.value)} className="form-control mb-1" />
+
+              <label>Variant Value</label>
+              <input value={v.variant_value} onChange={(e)=>updateVariant(i,"variant_value",e.target.value)} className="form-control mb-1" />
+
+              <label>Price</label>
               <input value={v.price} onChange={(e)=>updateVariant(i,"price",e.target.value)} className="form-control mb-1" type="number" />
+
+              <label>Stock</label>
               <input value={v.stock} onChange={(e)=>updateVariant(i,"stock",e.target.value)} className="form-control mb-1" type="number" />
 
+              <label>Image</label>
               <input type="file" onChange={(e)=>updateVariant(i,"image",e.target.files[0])} />
 
               {v.old_image && !v.image && <img src={v.old_image} height="50" alt="" />}
