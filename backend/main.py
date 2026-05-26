@@ -28,6 +28,7 @@ from app.routes.telegram_routes import router as telegram_router
 from app.routes import webhook_routes
 from app.routes.whatsapp_routes import router as whatsapp_router
 from app.routes.stripe_routes import router as stripe_router
+from app.routes import facebook_routes
 
 # ==========================================
 # ✅ Initialize FastAPI App
@@ -112,6 +113,8 @@ app.include_router(
     prefix="/whatsapp",   # 👈 IMPORTANT
     tags=["WhatsApp"]
 )
+
+app.include_router(facebook_routes.router)
 
 # ==========================================
 # 🔥 ✅ ADD STRIPE ROUTER (THIS WAS MISSING)

@@ -120,7 +120,7 @@ def update_default_variant(default_variant_id, price, sku):
 # =========================
 # PUSH PRODUCT TO SHOPIFY (FINAL FIXED)
 # =========================
-@router.post("/shopify/push/{product_id}")
+@router.post("/push/{product_id}")
 def push_product_to_shopify(
     product_id: int,
     payload: PushRequest,
@@ -469,7 +469,7 @@ def push_multiple_products(
 # =========================
 # DELETE
 # =========================
-@router.delete("/shopify/delete")
+@router.delete("/delete")
 def delete_shopify_products(payload: BulkIdsRequest, db: Session = Depends(get_db)):
 
     deleted = []
