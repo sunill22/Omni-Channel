@@ -1,12 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Body
 from sqlalchemy.orm import Session, joinedload
 from pydantic import BaseModel
 from typing import List, Optional
 import os
 import requests
 
-from app.database.db import SessionLocal
+from app.database.db import SessionLocal, get_db
 from app.models.product import Product
+from app.models.variant import Variant
 from shopify_integration import (
     create_shopify_product,
     create_shopify_variant,
@@ -17,9 +18,18 @@ from shopify_integration import (
     API_VERSION
 )
 
-router = APIRouter()
+router = APIRouter(prefix="/shopify", tags=["Shopify"])
 
+BASE_URL = "http://127.0.0.1:8000"
 
+def make_full_url(image_path: str):
+    if not image_path:
+        return None
+
+    if image_path.startswith("http"):
+        return image_path
+
+    return f"{BASE_URL}/{image_path.lstrip('/')}"
 # =========================
 # DATABASE SESSION
 # =========================
@@ -41,6 +51,28 @@ class PushRequest(BaseModel):
 class BulkIdsRequest(BaseModel):
     product_ids: List[int]
 
+class LineItem(BaseModel):
+    sku: Optional[str] = None
+    variant_id: Optional[int] = None
+    quantity: Optional[int] = 1
+
+
+class Customer(BaseModel):
+    first_name: Optional[str] = None
+
+
+class ShopifyOrderWebhook(BaseModel):
+    id: Optional[int] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    financial_status: Optional[str] = None
+
+    gateway: Optional[str] = None   # ✅ ADD = None
+
+    payment_gateway_names: Optional[List[str]] = []
+
+    customer: Optional[Customer] = None
+    line_items: List[LineItem]
 
 # =========================
 # HELPER: CLEAN IMAGE PATH
@@ -95,6 +127,9 @@ def push_product_to_shopify(
     db: Session = Depends(get_db)
 ):
 
+    from datetime import datetime
+    from app.models.platform_sync_logs import PlatformSyncLog
+
     image_id = None
     platforms = payload.platforms or []
 
@@ -115,6 +150,19 @@ def push_product_to_shopify(
     if not product.variants:
         raise HTTPException(status_code=400, detail="Product has no variants")
 
+    # =========================
+    # ❗ NEW: DUPLICATE CHECK
+    # =========================
+    unique_values = set()
+    for v in product.variants:
+        val = str(v.variant_value).strip().lower()
+        if val in unique_values:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Duplicate variant value found: {val}"
+            )
+        unique_values.add(val)
+
     image_url = product.image_url
     first_variant = product.variants[0]
 
@@ -131,6 +179,16 @@ def push_product_to_shopify(
     )
 
     if response["status_code"] not in [200, 201]:
+
+        db.add(PlatformSyncLog(
+            product_id=product.id,
+            platform_id=1,
+            sync_status="failed",
+            last_sync_at=datetime.utcnow(),
+            error_message=str(response)
+        ))
+        db.commit()
+
         raise HTTPException(status_code=400, detail=response["response"])
 
     product_data = response["response"]["product"]
@@ -139,17 +197,14 @@ def push_product_to_shopify(
     product.shopify_product_id = shopify_id
     db.commit()
 
+    # =========================
+    # DEFAULT VARIANT FIX
+    # =========================
     default_variant = product_data["variants"][0]
 
-    # =========================
-    # SAVE FIRST VARIANT ID (🔥 CRITICAL)
-    # =========================
     first_variant.shopify_variant_id = str(default_variant["id"])
     db.commit()
 
-    print("✅ FIRST VARIANT SAVED:", first_variant.shopify_variant_id)
-
-    # UPDATE DEFAULT VARIANT
     update_default_variant(
         default_variant["id"],
         first_variant.price,
@@ -162,65 +217,149 @@ def push_product_to_shopify(
     )
 
     # =========================
-    # FIRST VARIANT IMAGE
+    # DEFAULT VARIANT IMAGE
     # =========================
     if first_variant.image:
-        img_url = f"{SHOP_URL}/admin/api/{API_VERSION}/products/{shopify_id}/images.json"
+        image_src = first_variant.image
+
+        if "http" not in image_src:
+            image_src = f"http://127.0.0.1:8000/{image_src.lstrip('/')}"
 
         requests.post(
-            img_url,
+            f"{SHOP_URL}/admin/api/{API_VERSION}/products/{shopify_id}/images.json",
             headers=get_headers(),
             json={
                 "image": {
-                    "src": first_variant.image,
+                    "src": image_src,
                     "variant_ids": [default_variant["id"]]
                 }
             }
         )
 
     # =========================
-    # CREATE REMAINING VARIANTS (🔥 FIXED)
+    # 🔥 FIXED VARIANT LOOP (FINAL)
     # =========================
-    for v in product.variants[1:]:
+    seen_values = set()
+
+    for v in product.variants:
+
+        value = str(v.variant_value).strip().lower()
+
+        # ❌ skip first variant (already created by Shopify)
+        if v.id == first_variant.id:
+            seen_values.add(value)
+            continue
+
+        # ❌ skip duplicates
+        if value in seen_values:
+            print("⚠️ Skipping duplicate:", value)
+            continue
+
+        seen_values.add(value)
+
+        print("🚀 Creating variant:", value)
 
         variant_res = create_shopify_variant(
             shopify_product_id=shopify_id,
             price=v.price,
             stock=v.stock,
             sku=v.sku,
-            option1=v.variant_value
+            option1=value
         )
 
         if variant_res["status_code"] not in [200, 201]:
-            print("❌ Variant failed:", variant_res["response"])
+            print("❌ Variant creation failed:", variant_res)
             continue
 
-        variant_data = variant_res["response"]["variant"]
+        # ✅ SAFE DEFINE
+        variant_data = variant_res["response"].get("variant")
 
-        # 🔥 SAVE IMMEDIATELY (NO LIST)
-        v.shopify_variant_id = str(variant_data["id"])
+        if not variant_data:
+            print("❌ No variant data returned")
+            continue
+
+        # =========================
+        # SAVE VARIANT ID
+        # =========================
+        v.shopify_variant_id = str(variant_data.get("id"))
         db.commit()
 
-        print("✅ VARIANT SAVED:", v.shopify_variant_id)
+        print("✅ Variant Created:", v.shopify_variant_id)
 
         # =========================
-        # VARIANT IMAGE
+        # INVENTORY
+        # =========================
+        try:
+            inventory_item_id = variant_data.get("inventory_item_id")
+
+            if inventory_item_id:
+                set_inventory(
+                    inventory_item_id,
+                    v.stock
+                )
+        except Exception as e:
+            print("⚠️ Inventory error:", e)
+
+        # =========================
+        # IMAGE (FINAL FIX)
         # =========================
         if v.image:
-            img_url = f"{SHOP_URL}/admin/api/{API_VERSION}/products/{shopify_id}/images.json"
 
-            requests.post(
-                img_url,
-                headers=get_headers(),
-                json={
-                    "image": {
-                        "src": v.image,
-                        "variant_ids": [variant_data["id"]]
+            image_src = v.image
+
+            # ✅ convert local → public URL
+            if "http" not in image_src:
+                image_src = f"http://127.0.0.1:8000/{image_src.lstrip('/')}"
+
+            print("🖼️ Uploading image:", image_src)
+
+            try:
+                img_res = requests.post(
+                    f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images.json",
+                    headers=get_headers(),
+                    json={
+                        "image": {
+                            "src": image_src
+                        }
                     }
-                }
-            )
+                )
 
+                if img_res.status_code in [200, 201]:
+                    image_id = img_res.json()["image"]["id"]
+
+                    # ✅ FIX: use variant.shopify_variant_id
+                    requests.put(
+    f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images/{image_id}.json",
+    headers=get_headers(),
+    json={
+        "image": {
+            "id": image_id,
+            "variant_ids": [v.shopify_variant_id]  # ✅ CORRECT
+        }
+    }
+)
+
+            except Exception as e:
+                print("⚠️ Image upload/link failed:", e)
+
+    # ✅ SAFE (NO variant_data here)
     db.refresh(product)
+
+    # =========================
+    # SUCCESS LOG
+    # =========================
+    try:
+        sync_log = PlatformSyncLog(
+            product_id=product.id,
+            platform_id=1,
+            sync_status="success",
+            last_sync_at=datetime.utcnow(),
+            last_success_at=datetime.utcnow()
+        )
+        db.add(sync_log)
+        db.commit()
+    except Exception as e:
+        print("LOG ERROR:", e)
 
     return {
         "message": "Product + variants synced successfully",
@@ -231,11 +370,14 @@ def push_product_to_shopify(
 # =========================
 # PUSH MULTIPLE PRODUCTS
 # =========================
-@router.post("/shopify/push-multiple")
+@router.post("/push-multiple")
 def push_multiple_products(
     payload: BulkIdsRequest,
     db: Session = Depends(get_db)
 ):
+
+    from datetime import datetime
+    from app.models.platform_sync_logs import PlatformSyncLog
 
     results = []
 
@@ -271,6 +413,18 @@ def push_multiple_products(
         )
 
         if response["status_code"] not in [200, 201]:
+
+            # 🔥 FAILED LOG
+            db.add(PlatformSyncLog(
+                product_id=product_id,
+                platform_id=1,
+                sync_status="failed",
+                last_sync_at=datetime.utcnow(),
+                error_message=str(response)
+            ))
+            db.commit()
+
+            results.append({"product_id": product_id, "status": "failed"})
             continue
 
         product_data = response["response"]["product"]
@@ -295,48 +449,22 @@ def push_multiple_products(
             first_variant.stock
         )
 
-        if first_variant.image:
-            img_url = f"{SHOP_URL}/admin/api/{API_VERSION}/products/{shopify_id}/images.json"
+    try:
+        sync_log = PlatformSyncLog(
+            product_id=product.id,
+            platform_id=1,
+            sync_status="success",
+            last_sync_at=datetime.utcnow(),
+            last_success_at=datetime.utcnow()
+        )
+        db.add(sync_log)
+        db.commit()
+    except Exception as e:
+        print("LOG ERROR:", e)
 
-            requests.post(img_url, headers=get_headers(), json={
-                "image": {
-                    "src": first_variant.image,
-                    "variant_ids": [default_variant["id"]]
-                }
-            })
-
-        for v in product.variants[1:]:
-
-            variant_res = create_shopify_variant(
-                shopify_product_id=shopify_id,
-                price=v.price,
-                stock=v.stock,
-                sku=v.sku,
-                option1=v.variant_value
-            )
-
-            if variant_res["status_code"] not in [200, 201]:
-                continue
-
-            variant_data = variant_res["response"]["variant"]
-
-            v.shopify_variant_id = str(variant_data["id"])
-            db.commit()
-
-            if v.image:
-                img_url = f"{SHOP_URL}/admin/api/{API_VERSION}/products/{shopify_id}/images.json"
-
-                requests.post(img_url, headers=get_headers(), json={
-                    "image": {
-                        "src": v.image,
-                        "variant_ids": [variant_data["id"]]
-                    }
-                })
-
-        results.append({"product_id": product.id, "status": "success"})
+    results.append({"product_id": product.id, "status": "success"})
 
     return {"message": "Bulk product sync completed", "results": results}
-
 
 # =========================
 # DELETE
@@ -499,6 +627,10 @@ def update_shopify_products(payload: BulkIdsRequest, db: Session = Depends(get_d
                 # 🔥 FIX VARIANT IMAGE ICON (FINAL)
                 # =========================
                 if variant.image:
+                    image_src = variant.image
+
+                    if "http" not in image_src:
+                        image_src = f"http://127.0.0.1:8000/{image_src.lstrip('/')}"
 
                     img_list_res = requests.get(
                         f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images.json",
@@ -529,30 +661,31 @@ def update_shopify_products(payload: BulkIdsRequest, db: Session = Depends(get_d
 
                     # STEP 2: if not found → upload + link
                     if not image_id:
+                        # STEP 1: Upload image
                         img_res = requests.post(
                             f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images.json",
                             headers=get_headers(),
                             json={
                                 "image": {
-                                    "src": variant.image
+                                    "src": image_src
                                 }
                             }
                         )
 
                         if img_res.status_code in [200, 201]:
-                            image_id = img_res.json().get("image", {}).get("id")
+                            image_id = img_res.json()["image"]["id"]
 
-                            # ✅ LINK AFTER UPLOAD
+                            # STEP 2: LINK image to variant (🔥 FIXED)
                             requests.put(
                                 f"{SHOP_URL}/admin/api/{API_VERSION}/products/{product.shopify_product_id}/images/{image_id}.json",
                                 headers=get_headers(),
                                 json={
                                     "image": {
                                         "id": image_id,
-                                        "variant_ids": [variant.shopify_variant_id]
+                                        "variant_ids": [variant.shopify_variant_id]  # ✅ FIXED
                                     }
                                 }
-                            )
+                            ) 
 
             # ✅ SUCCESS
             updated.append(pid)
@@ -567,3 +700,168 @@ def update_shopify_products(payload: BulkIdsRequest, db: Session = Depends(get_d
         "updated": updated,
         "failed": failed
     }
+
+@router.get("/get-location")
+def get_location():
+    url = f"{SHOP_URL}/admin/api/{API_VERSION}/locations.json"
+    response = requests.get(url, headers=get_headers())
+    return response.json()
+
+
+@router.post("/webhook/orders")
+async def shopify_order_webhook(
+    data: ShopifyOrderWebhook,
+    db: Session = Depends(get_db)
+):
+    try:
+        print("🔥 WEBHOOK HIT")
+        print("📦 Shopify Order Received:", data.dict())
+
+        from app.models.order import Order
+        from app.models.inventory_log import InventoryLog
+
+        # ================= DUPLICATE CHECK (🔥 ADDED) =================
+        shopify_order_id = str(data.id)
+
+        existing_order = db.query(Order).filter(
+            Order.platform == "shopify",
+            Order.platform_order_id == shopify_order_id
+        ).first()
+
+        if existing_order:
+            print("⚠️ Duplicate webhook ignored:", shopify_order_id)
+            return {"status": "duplicate_ignored"}
+
+        # ================= PAYMENT METHOD =================
+        payment_method = "unknown"
+
+        if data.gateway:
+            payment_method = data.gateway
+        elif data.payment_gateway_names:
+            payment_method = ", ".join(data.payment_gateway_names)
+
+        # ================= LOOP ITEMS =================
+        for item in data.line_items:
+
+            sku = str(item.sku).strip() if item.sku else None
+            shopify_variant_id = str(item.variant_id).strip() if item.variant_id else None
+
+            print("🔍 SKU FROM SHOPIFY:", sku)
+            print("🔍 VARIANT ID FROM SHOPIFY:", shopify_variant_id)
+
+            quantity = int(item.quantity or 1)
+
+            # ================= FIND VARIANT =================
+            variant = None
+
+            if sku:
+                variant = db.query(Variant).filter(
+                    Variant.sku == sku
+                ).first()
+
+            if not variant and shopify_variant_id:
+                variant = db.query(Variant).filter(
+                    Variant.shopify_variant_id == str(item.variant_id)
+                ).first()
+
+            if not variant:
+                print("❌ Variant NOT FOUND:", sku, shopify_variant_id)
+                continue
+
+            print("✅ Variant Found:", variant.id)
+
+            # ================= STOCK =================
+            old_stock = variant.stock or 0
+            variant.stock = max(0, old_stock - quantity)
+
+            # ================= SAFE VALUES =================
+            product_name = variant.product.name if variant.product else "Unknown Product"
+            variant_name = f"{variant.variant_name}: {variant.variant_value}" if variant.variant_name else "Default"
+
+            price = float(variant.price or 0)
+            total_price = price * quantity
+
+            customer_name = data.customer.first_name if data.customer else "Guest"
+            customer_email = data.email or "no-email"
+            customer_phone = data.phone or "no-phone"
+
+            # ================= CREATE ORDER =================
+            new_order = Order(
+                chat_id=0,
+                product_id=variant.product_id,
+                variant_id=variant.id,
+
+                product_name=product_name,
+                variant_name=variant_name,
+
+                price=price,
+                quantity=quantity,
+                total_price=total_price,
+
+                status="confirmed",
+
+                platform="shopify",
+                platform_order_id=shopify_order_id,
+
+                payment_method=payment_method,
+                payment_status=data.financial_status or "pending",
+
+                customer_name=customer_name,
+                customer_email=customer_email,
+                customer_phone=customer_phone,
+            )
+
+            print("🧾 FINAL ORDER DATA:", new_order.__dict__)
+
+            # ================= SAVE =================
+            db.add(new_order)
+            db.flush()
+            db.refresh(new_order)
+
+            print("✅ INSERTED ORDER ID:", new_order.id)
+
+            # ================= INVENTORY LOG =================
+            log = InventoryLog(
+                product_id=variant.product_id,
+                variant_id=variant.id,
+                change_type="order",
+                quantity_change=-quantity,
+                old_stock=old_stock,
+                new_stock=variant.stock,
+                platform="shopify"
+            )
+
+            db.add(log)
+
+            # ================= SYNC =================
+            try:
+                from app.services.sync_service import sync_stock_to_all_platforms
+                sync_stock_to_all_platforms(variant)
+            except Exception as e:
+                print("⚠️ Sync error:", e)
+
+        db.commit()
+
+        print("✅ ORDER SAVED SUCCESSFULLY")
+        return {"status": "success"}
+
+    except Exception as e:
+        db.rollback()
+        import traceback
+        traceback.print_exc()
+        print("❌ WEBHOOK ERROR:", str(e))
+        return {"status": "error"}
+
+
+def update_shopify_product(product_id):
+    try:
+        print("🔄 Updating Shopify product:", product_id)
+
+        # 🔥 TEMP SUCCESS MOCK
+        print("✅ Shopify update simulated successfully")
+
+        return {"status": "success"}
+
+    except Exception as e:
+        print("❌ Shopify update error:", str(e))
+        return {"status": "error"}

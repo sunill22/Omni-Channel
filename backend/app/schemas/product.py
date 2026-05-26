@@ -52,7 +52,9 @@ class ProductResponse(ProductBase):
     created_at: datetime
     variants: List[VariantResponse] = []
 
+    # 🔥🔥🔥 ADD THESE TWO LINES ONLY
+    sync_status: Optional[str] = None
+    last_synced_at: Optional[datetime] = None
+
     class Config:
         from_attributes = True
-
-        

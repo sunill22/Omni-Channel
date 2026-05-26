@@ -19,7 +19,7 @@ class UserCreate(BaseModel):
 # 🔹 USER LOGIN
 # =========================
 class UserLogin(BaseModel):
-    email: EmailStr
+    identifier: str   # 🔥 email OR phone
     password: str
 
 

@@ -5,6 +5,7 @@ import socialImg from "../assets/social.jpeg";
 import API from "../api";
 import PhoneInput from "react-phone-input-2";
 import "react-phone-input-2/lib/style.css";
+import { FaEye, FaEyeSlash } from "react-icons/fa"; // ✅ ADDED
 
 function Signup() {
   const navigate = useNavigate();
@@ -21,6 +22,10 @@ function Signup() {
   const [showOtpField, setShowOtpField] = useState(false);
   const [registeredEmail, setRegisteredEmail] = useState("");
   const [contactNumber, setContactNumber] = useState("");
+
+  // ✅ NEW STATES
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -78,7 +83,6 @@ function Signup() {
 
       alert(response.data.message || "Account verified successfully");
 
-      // ✅ Correct React navigation
       navigate("/login");
 
     } catch (err) {
@@ -132,25 +136,43 @@ function Signup() {
               disabled={showOtpField}
             />
 
-            <input
-              type="password"
-              name="password"
-              className="form-control signup-input"
-              placeholder="Password"
-              value={formData.password}
-              onChange={handleChange}
-              disabled={showOtpField}
-            />
+            {/* 🔥 PASSWORD FIELD */}
+            <div className="password-wrapper">
+              <input
+                type={showPassword ? "text" : "password"}
+                name="password"
+                className="form-control signup-input"
+                placeholder="Password"
+                value={formData.password}
+                onChange={handleChange}
+                disabled={showOtpField}
+              />
+              <span
+                className="password-icon"
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? <FaEyeSlash /> : <FaEye />}
+              </span>
+            </div>
 
-            <input
-              type="password"
-              name="confirmPassword"
-              className="form-control signup-input"
-              placeholder="Confirm Password"
-              value={formData.confirmPassword}
-              onChange={handleChange}
-              disabled={showOtpField}
-            />
+            {/* 🔥 CONFIRM PASSWORD FIELD */}
+            <div className="password-wrapper" style={{ marginTop: "10px" }}>
+              <input
+                type={showConfirmPassword ? "text" : "password"}
+                name="confirmPassword"
+                className="form-control signup-input"
+                placeholder="Confirm Password"
+                value={formData.confirmPassword}
+                onChange={handleChange}
+                disabled={showOtpField}
+              />
+              <span
+                className="password-icon"
+                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+              >
+                {showConfirmPassword ? <FaEyeSlash /> : <FaEye />}
+              </span>
+            </div>
 
             {!showOtpField && (
               <button type="submit" className="btn btn-primary w-100 signup-btn">

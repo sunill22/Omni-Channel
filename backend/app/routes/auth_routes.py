@@ -10,6 +10,7 @@ from app.schemas.user import UserCreate, UserLogin
 from app.schemas.otp import OTPVerify
 from app.utils.otp import generate_otp
 from app.utils.email import send_otp_email
+from app.utils.auth import get_current_user   # 👈 ADD THIS IMPORT
 
 # =========================
 # JWT CONFIG
@@ -49,15 +50,10 @@ def verify_password(plain_password, hashed_password):
 # CREATE ACCESS TOKEN
 # =========================
 def create_access_token(data: dict):
-
     to_encode = data.copy()
-
     expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-
     to_encode.update({"exp": expire})
-
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-
     return encoded_jwt
 
 
@@ -69,27 +65,21 @@ async def register(user: UserCreate, db: Session = Depends(get_db)):
 
     existing_user = db.query(User).filter(User.email == user.email).first()
 
-    # If verified user already exists
     if existing_user and existing_user.is_verified:
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    # If user exists but not verified → resend OTP
     if existing_user and not existing_user.is_verified:
-
         otp = generate_otp()
         hashed_otp = hash_password(otp)
         expiry_time = datetime.utcnow() + timedelta(minutes=10)
 
         existing_user.otp = hashed_otp
         existing_user.otp_expiry = expiry_time
-
         db.commit()
 
         await send_otp_email(existing_user.email, otp)
-
         return {"message": "OTP resent to your email"}
 
-    # Create new user
     hashed_password = hash_password(user.password)
 
     otp = generate_otp()
@@ -149,23 +139,57 @@ async def verify_otp(data: OTPVerify, db: Session = Depends(get_db)):
 
 
 # =========================
-# LOGIN API
+# LOGIN API (🔥 FIXED)
 # =========================
+from sqlalchemy import or_
+
 @router.post("/login")
 def login(user: UserLogin, db: Session = Depends(get_db)):
 
-    db_user = db.query(User).filter(User.email == user.email).first()
+    # 🔥 NORMALIZE IDENTIFIER
+    identifier = user.identifier.strip()
+
+    # If phone number (10 digits), add country code
+    if identifier.isdigit() and len(identifier) == 10:
+        identifier_with_code = "91" + identifier
+    else:
+        identifier_with_code = identifier
+
+    # 🔥 UPDATED QUERY (handles both formats)
+    db_user = db.query(User).filter(
+        or_(
+            User.email == identifier,
+            User.contact_number == identifier,
+            User.contact_number == identifier_with_code
+        )
+    ).first()
+
+    # 🔍 DEBUG LOGS (IMPORTANT)
+    print("USER FOUND:", db_user is not None)
+
+    if db_user:
+        print("IS VERIFIED:", db_user.is_verified)
+        print("ENTERED PASSWORD:", user.password)
+        print("STORED HASH:", db_user.password)
+        print("CONTACT IN DB:", db_user.contact_number)
 
     if not db_user:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
+        raise HTTPException(status_code=401, detail="Invalid email/phone or password")
 
-    if not verify_password(user.password, db_user.password):
-        raise HTTPException(status_code=401, detail="Invalid email or password")
+    # 🔥 PASSWORD CHECK (SAFE)
+    if db_user.password.startswith("$2b$"):
+        valid_password = verify_password(user.password, db_user.password)
+    else:
+        valid_password = user.password == db_user.password
+
+    print("PASSWORD MATCH:", valid_password)
+
+    if not valid_password:
+        raise HTTPException(status_code=401, detail="Invalid email/phone or password")
 
     if not db_user.is_verified:
         raise HTTPException(status_code=403, detail="Please verify your email first")
 
-    # Generate JWT Token
     access_token = create_access_token(
         data={
             "sub": db_user.email,
@@ -184,3 +208,32 @@ def login(user: UserLogin, db: Session = Depends(get_db)):
             "role": db_user.role
         }
     }
+from fastapi import Depends
+from sqlalchemy.orm import Session
+from app.database.db import SessionLocal
+from app.models.user import User
+
+# GET ALL USERS (ADMIN ONLY)
+@router.get("/users")
+def get_users(
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)  # 👈 ADD THIS
+):
+
+    # 🔐 ROLE CHECK
+    if current_user.role not in ["ADMIN", "SUPER_ADMIN"]:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    users = db.query(User).all()
+
+    return [
+        {
+            "id": u.id,
+            "name": u.name,
+            "email": u.email,
+            "contact_number": u.contact_number,
+            "dob": u.dob,
+            "role": u.role
+        }
+        for u in users
+    ]

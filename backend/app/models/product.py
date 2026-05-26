@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, DECIMAL, TIMESTAMP,FLOAT
+from sqlalchemy import Column, Integer, String, Text, DECIMAL, TIMESTAMP,FLOAT, DateTime
 from sqlalchemy.dialects.sqlite import JSON  # works for SQLite (safe default)
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
@@ -24,10 +24,14 @@ class Product(Base):
 
     price = Column(DECIMAL(10, 2), nullable=False, default=0)
     stock = Column(Integer, nullable=False, default=0)
-    variants = relationship("Variant", back_populates="product")
-
+    variants = relationship(
+        "Variant",
+        back_populates="product",
+        cascade="all, delete",
+        passive_deletes=True
+    )
     telegram_message_id = Column(String(100), nullable=True)
-
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     
     # ✅ FIX: platforms stored as JSON (multi-select support)
     platforms = Column(JSON, default=list, nullable=True)

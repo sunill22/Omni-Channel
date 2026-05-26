@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import API from "../api";
 import "./PlatformSync.css";
 
@@ -8,10 +8,31 @@ const PlatformSync = () => {
   const [platforms, setPlatforms] = useState([]);
   const [search, setSearch] = useState("");
   const [results, setResults] = useState([]);
+  const [suggestions, setSuggestions] = useState([]); // ✅ NEW
   const [selectedProducts, setSelectedProducts] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  // ================= PLATFORM SELECT =================
+  // =========================
+  // ✅ LIVE SEARCH (DEBOUNCE)
+  // =========================
+  useEffect(() => {
+    const delayDebounce = setTimeout(async () => {
+      if (search.length < 2) {
+        setSuggestions([]);
+        return;
+      }
+
+      try {
+        const res = await API.get(`/products?search=${search}`);
+        setSuggestions(res.data);
+      } catch (err) {
+        console.error(err);
+      }
+    }, 400);
+
+    return () => clearTimeout(delayDebounce);
+  }, [search]);
+
   const handlePlatformChange = (e) => {
     const value = e.target.value;
 
@@ -22,7 +43,6 @@ const PlatformSync = () => {
     );
   };
 
-  // ================= SEARCH =================
   const handleSearch = async () => {
     try {
       if (!search) {
@@ -32,13 +52,23 @@ const PlatformSync = () => {
 
       const res = await API.get(`/products?search=${search}`);
       setResults(res.data);
+      setSuggestions([]); // hide dropdown
     } catch (err) {
       console.error(err);
       alert("Error fetching products");
     }
   };
 
-  // ================= SELECT PRODUCT =================
+  const refreshProducts = async () => {
+    try {
+      if (!search) return;
+      const res = await API.get(`/products?search=${search}`);
+      setResults(res.data);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const toggleSelect = (product) => {
     const exists = selectedProducts.find((p) => p.id === product.id);
 
@@ -51,50 +81,15 @@ const PlatformSync = () => {
     }
   };
 
-  // ================= PUSH =================
-  const handlePush = async () => {
-    try {
-      if (!platforms.includes("shopify") && !platforms.includes("telegram")) {
-        alert("Select at least one platform");
-        return;
-      }
-
-      if (selectedProducts.length === 0) {
-        alert("Select at least one product");
-        return;
-      }
-
-      setLoading(true);
-
-      // ✅ SHOPIFY PUSH
-      if (platforms.includes("shopify")) {
-        for (let p of selectedProducts) {
-          await API.post(`/shopify/push/${p.id}`, {}, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
-        }
-      }
-
-      // ✅ TELEGRAM PUSH (🔥 NEW)
-      if (platforms.includes("telegram")) {
-        const product_ids = selectedProducts.map(p => p.id);
-
-        await API.post(`/telegram/push-to-telegram`, product_ids, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-      }
-
-      alert("✅ Products pushed successfully");
-
-    } catch (err) {
-      console.error(err);
-      alert("❌ Push failed");
-    } finally {
-      setLoading(false);
-    }
+  // =========================
+  // ✅ CLICK SUGGESTION
+  // =========================
+  const handleSelectSuggestion = (product) => {
+    setSearch(product.name);
+    setSuggestions([]);
+    setResults([product]);
   };
 
-  // ================= BULK PUSH =================
   const handleBulkPush = async () => {
     try {
       if (!platforms.includes("shopify") && !platforms.includes("telegram")) {
@@ -111,14 +106,14 @@ const PlatformSync = () => {
 
       const product_ids = selectedProducts.map(p => p.id);
 
-      // ✅ SHOPIFY BULK
       if (platforms.includes("shopify")) {
-        await API.post("/shopify/push-multiple", { product_ids }, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        for (let p of selectedProducts) {
+          await API.post(`/shopify/push/${p.id}`, {}, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+        }
       }
 
-      // ✅ TELEGRAM BULK (🔥 NEW)
       if (platforms.includes("telegram")) {
         await API.post("/telegram/push-to-telegram", product_ids, {
           headers: { Authorization: `Bearer ${token}` }
@@ -126,6 +121,7 @@ const PlatformSync = () => {
       }
 
       alert("✅ Bulk push successful");
+      await refreshProducts();
 
     } catch (err) {
       console.error(err);
@@ -135,7 +131,6 @@ const PlatformSync = () => {
     }
   };
 
-  // ================= BULK UPDATE =================
   const handleBulkUpdate = async () => {
     try {
       if (!selectedProducts.length) {
@@ -147,14 +142,14 @@ const PlatformSync = () => {
 
       const product_ids = selectedProducts.map(p => p.id);
 
-      // ✅ SHOPIFY UPDATE
       if (platforms.includes("shopify")) {
-        await API.put("/shopify/update", { product_ids }, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        for (let p of selectedProducts) {
+          await API.post(`/shopify/push/${p.id}`, {}, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+        }
       }
 
-      // ✅ TELEGRAM UPDATE (🔥 NEW)
       if (platforms.includes("telegram")) {
         for (let id of product_ids) {
           await API.put(`/telegram/update-to-telegram/${id}`, {}, {
@@ -164,6 +159,7 @@ const PlatformSync = () => {
       }
 
       alert("✅ Bulk update successful");
+      await refreshProducts();
 
     } catch (err) {
       console.error(err);
@@ -173,96 +169,63 @@ const PlatformSync = () => {
     }
   };
 
-  // ================= BULK DELETE =================
   const handleBulkDelete = async () => {
-  try {
-    if (!selectedProducts.length) {
-      alert("Select at least one product");
-      return;
-    }
-
-    setLoading(true);
-
-    const product_ids = selectedProducts.map(p => p.id);
-
-    // ================= TELEGRAM DELETE =================
-    if (platforms.includes("telegram")) {
-      for (let id of product_ids) {
-        await API.delete(`/delete-from-telegram/${id}`);
+    try {
+      if (!selectedProducts.length) {
+        alert("Select at least one product");
+        return;
       }
+
+      setLoading(true);
+
+      const product_ids = selectedProducts.map(p => p.id);
+
+      if (platforms.includes("telegram")) {
+        await API.post("/telegram/bulk-delete", { product_ids });
+      }
+
+      if (platforms.includes("shopify")) {
+        await API.delete("/shopify/delete", {
+          data: { product_ids }
+        });
+      }
+
+      setSelectedProducts([]);
+
+      alert("✅ Deleted from selected platforms only");
+      await refreshProducts();
+
+    } catch (err) {
+      console.error(err);
+      alert("❌ Delete failed");
+    } finally {
+      setLoading(false);
     }
-
-    // ================= SHOPIFY DELETE (🔥 FIXED) =================
-    if (platforms.includes("shopify")) {
-      await API.delete("/shopify/delete", {
-        data: { product_ids }
-      });
-    }
-
-    // ✅ DO NOT REMOVE FROM DB/UI
-    setSelectedProducts([]);
-
-    alert("✅ Deleted from selected platforms only");
-
-  } catch (err) {
-    console.error(err);
-    alert("❌ Delete failed");
-  } finally {
-    setLoading(false);
-  }
-};
+  };
 
   return (
     <div className="platform-container">
 
       <h2>Bulk Product Upload</h2>
 
-      {/* ================= PLATFORM ================= */}
       <div className="platform-box">
-        <label>
-          <input type="checkbox" value="shopify"
-            checked={platforms.includes("shopify")}
-            onChange={handlePlatformChange}
-          />
-          Shopify
-        </label>
-
-        {/* ✅ TELEGRAM ADDED */}
-        <label>
-          <input type="checkbox" value="telegram"
-            checked={platforms.includes("telegram")}
-            onChange={handlePlatformChange}
-          />
-          Telegram
-        </label>
-
-        <label>
-          <input type="checkbox" value="amazon"
-            checked={platforms.includes("amazon")}
-            onChange={handlePlatformChange}
-          />
-          Amazon
-        </label>
-
-        <label>
-          <input type="checkbox" value="facebook"
-            checked={platforms.includes("facebook")}
-            onChange={handlePlatformChange}
-          />
-          Facebook
-        </label>
-
-        <label>
-          <input type="checkbox" value="lazada"
-            checked={platforms.includes("lazada")}
-            onChange={handlePlatformChange}
-          />
-          Lazada
-        </label>
+        {["shopify", "telegram", "WhatsApp", "facebook", "lazada"].map(p => (
+          <label key={p}>
+            <input
+              type="checkbox"
+              value={p}
+              checked={platforms.includes(p)}
+              onChange={handlePlatformChange}
+            />
+            {p}
+          </label>
+        ))}
       </div>
 
-      {/* ================= SEARCH ================= */}
-      <div className="search-box">
+      {/* =========================
+          🔍 SEARCH WITH DROPDOWN
+      ========================= */}
+      <div className="search-box" style={{ position: "relative" }}>
         <input
           type="text"
           placeholder="Type product name..."
@@ -270,33 +233,45 @@ const PlatformSync = () => {
           onChange={(e) => setSearch(e.target.value)}
         />
         <button onClick={handleSearch}>Search</button>
+
+        {/* ✅ DROPDOWN */}
+        {suggestions.length > 0 && (
+          <div className="autocomplete-box">
+            {suggestions.map((p) => (
+              <div
+                key={p.id}
+                className="autocomplete-item"
+                onClick={() => handleSelectSuggestion(p)}
+              >
+                {p.name}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
-      
-      {/* ================= SELECTED PRODUCTS ================= */}
+
+      {/* =========================
+          SELECTED PRODUCTS
+      ========================= */}
       {selectedProducts.length > 0 && (
         <div className="selected-box">
           <h4>Selected Products ({selectedProducts.length})</h4>
 
           <div className="selected-list">
             {selectedProducts.map((p) => {
-
               const image =
-                p?.image_url && p.image_url.startsWith("http")
+                p?.image_url?.startsWith("http")
                   ? p.image_url
                   : p?.image_url
                   ? `http://127.0.0.1:8000/${p.image_url.replace(/^\/+/, "")}`
                   : "https://via.placeholder.com/50";
-              const sku = p?.sku || "N/A";
 
               return (
                 <div key={p.id} className="selected-card">
                   <img src={image} alt={p.name} />
-
                   <div className="selected-info">
                     <strong>{p.name}</strong>
-                    <small>SKU: {sku}</small>
                   </div>
-
                   <button onClick={() => toggleSelect(p)}>✖</button>
                 </div>
               );
@@ -305,22 +280,15 @@ const PlatformSync = () => {
         </div>
       )}
 
-      {/* ================= ACTION BUTTONS ================= */}
       <div className="action-buttons">
-        <button className="blue" onClick={handleBulkPush}>
-          Bulk Upload
-        </button>
-
-        <button className="green" onClick={handleBulkUpdate}>
-          Bulk Update
-        </button>
-
-        <button className="red" onClick={handleBulkDelete}>
-          Bulk Delete
-        </button>
+        <button className="blue" onClick={handleBulkPush}>Bulk Upload</button>
+        <button className="green" onClick={handleBulkUpdate}>Bulk Update</button>
+        <button className="red" onClick={handleBulkDelete}>Bulk Delete</button>
       </div>
 
-      {/* ================= RESULTS ================= */}
+      {/* =========================
+          RESULTS
+      ========================= */}
       {results.length > 0 && (
         <div className="results-box">
           {results.map((p) => (
@@ -330,12 +298,35 @@ const PlatformSync = () => {
                 checked={selectedProducts.some(sp => sp.id === p.id)}
                 onChange={() => toggleSelect(p)}
               />
-              <span>{p.name}</span>
+
+              {/* ✅ IMAGE FIX */}
+              <img
+                src={
+                  p?.image_url?.startsWith("http")
+                    ? p.image_url
+                    : p?.image_url
+                    ? `http://127.0.0.1:8000/${p.image_url.replace(/^\/+/, "")}`
+                    : "https://via.placeholder.com/50"
+                } 
+                alt={p.name}
+                style={{ width: 50, height: 50, marginRight: 10, objectFit: "cover" }}
+              />
+
+              <div style={{ flex: 1 }}>
+                <strong>{p.name}</strong>
+
+                <div style={{ fontSize: "12px", color: "gray" }}>
+                  Status: {p.sync_status || "Not Synced"}
+                </div>
+
+                <div style={{ fontSize: "12px", color: "gray" }}>
+                  Last Sync: {p.last_synced_at || "--"}
+                </div>
+              </div>
             </div>
           ))}
         </div>
       )}
-
     </div>
   );
 };

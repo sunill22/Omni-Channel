@@ -23,12 +23,21 @@ import VariantPage from "./pages/VariantPage";
 import Categories from "./pages/Categories";
 import AdminManagement from "./pages/AdminManagement";
 import PublishStatus from "./pages/PublishStatus";
+import Orders from "./pages/Orders";
+
+// ✅ NEW IMPORT
+import Landing from "./pages/Landing";
+import Inventory from "./pages/Inventory";
+
 // ============================
 // Layout Wrapper
 // ============================
 const Layout = ({ children }) => {
   const location = useLocation();
-  const hideHeaderRoutes = ["/login", "/signup"];
+
+  // ✅ UPDATED (added "/" for landing page)
+  const hideHeaderRoutes = ["/login", "/signup", "/"];
+
   const isAuthPage = hideHeaderRoutes.includes(location.pathname);
 
   return (
@@ -57,9 +66,9 @@ const Layout = ({ children }) => {
           style={{
             flex: 1,
             marginLeft: isAuthPage ? "0px" : "240px",
-            padding: "20px",
+            padding: isAuthPage ? "0px" : "20px",
             overflowY: "auto",
-            backgroundColor: "#f4f7fe",
+            backgroundColor: isAuthPage ? "#fff" : "#f4f7fe",
           }}
         >
           {children}
@@ -72,155 +81,158 @@ const Layout = ({ children }) => {
 // ============================
 // Main App
 // ============================
+
 function App() {
   return (
     <BrowserRouter>
-      <Layout>
-        <Routes>
+      <Routes>
 
-          {/* ✅ FIXED DEFAULT ROUTE */}
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        {/* WITHOUT HEADER/SIDEBAR */}
+        <Route path="/" element={<Landing />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/signup" element={<Signup />} />
+        
+        {/* WITH LAYOUT */}
+        <Route
+          path="*"
+          element={
+            <Layout>
+              <Routes>
 
-          {/* Public */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
-          <Route path="/product-filter" element={<ProductFilter />} />
+                <Route path="/product-filter" element={<ProductFilter />} />
 
-          {/* Protected */}
+                <Route
+                  path="/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
+                      <Dashboard />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/dashboard"
-            element={
-              <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
-                <Dashboard />
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/home"
+                  element={
+                    <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
+                      <Home />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/home"
-            element={
-              <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
-                <Home />
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/products"
+                  element={
+                    <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
+                      <Products />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/products"
-            element={
-              <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
-                <Products />
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/product-details/:id"
+                  element={
+                    <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
+                      <ProductDetails />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/product-details/:id"
-            element={
-              <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
-                <ProductDetails />
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/add-product"
+                  element={
+                    <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
+                      <AddProduct />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/add-product"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-                <AddProduct />
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/product/:id/variants"
+                  element={
+                    <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
+                      <VariantPage />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/product/:id/variants"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-                <VariantPage />
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/categories"
+                  element={
+                    <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
+                      <Categories />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/categories"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-                <Categories />
-              </ProtectedRoute>
-            }
-          />
+                {/* ✅ FIXED ORDERS */}
+                <Route
+                  path="/orders"
+                  element={
+                    <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
+                      <Orders />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/orders"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-                <div style={{ padding: "30px" }}>Orders Page</div>
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/inventory"
+                  element={
+                    <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
+                      <Inventory />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/inventory"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-                <div style={{ padding: "30px" }}>Inventory Page</div>
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/users"
+                  element={
+                    <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
+                      <div style={{ padding: "30px" }}>Customers Page</div>
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/customers"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-                <div style={{ padding: "30px" }}>Customers Page</div>
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/profile"
+                  element={
+                    <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
+                      <Profile />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/profile"
-            element={
-              <ProtectedRoute allowedRoles={["USER", "ADMIN", "SUPER_ADMIN"]}>
-                <Profile />
-              </ProtectedRoute>
-            }
-          />
+                <Route
+                  path="/admin-management"
+                  element={
+                    <ProtectedRoute allowedRoles={["SUPER_ADMIN"]}>
+                      <AdminManagement />
+                    </ProtectedRoute>
+                  }
+                />
 
-          <Route
-            path="/admin-management"
-            element={
-              <ProtectedRoute allowedRoles={["SUPER_ADMIN"]}>
-                <AdminManagement />
-              </ProtectedRoute>
-            }
-          />
-          
-          <Route
-            path="/platform-sync"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
-                <PlatformSync />
-              </ProtectedRoute>
-            }
-          />
-          
-          <Route 
-            path="/publish-status" 
-              element={
-              <PublishStatus />
-            } 
-          />
-          
-          <Route
-            path="*"
-            element={<div style={{ padding: "30px" }}>Page Not Found</div>}
-          />
+                <Route
+                  path="/platform-sync"
+                  element={
+                    <ProtectedRoute allowedRoles={["ADMIN", "SUPER_ADMIN"]}>
+                      <PlatformSync />
+                    </ProtectedRoute>
+                  }
+                />
 
-        </Routes>
-      </Layout>
+                <Route path="/publish-status" element={<PublishStatus />} />
+
+                <Route
+                  path="*"
+                  element={<div style={{ padding: "30px" }}>Page Not Found</div>}
+                />
+
+              </Routes>
+            </Layout>
+          }
+        />
+
+      </Routes>
     </BrowserRouter>
   );
 }
-
 export default App;

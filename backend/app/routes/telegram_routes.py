@@ -1,12 +1,22 @@
-from fastapi import APIRouter, Request, Body, HTTPException
+from fastapi import APIRouter, Request, Body, HTTPException, Depends
 import requests
 import os
-from app.database.db import SessionLocal
+from app.database.db import SessionLocal, get_db
 from app.models.product import Product
 from app.models.variant import Variant
 from telegram_integration import send_product_to_channel, send_message_to_channel, delete_message_from_channel
+from app.models.telegram_sync_logs import TelegramSyncLogs
+from sqlalchemy.sql import func
+from sqlalchemy.orm import Session
+from pydantic import BaseModel
+from typing import List
+from shopify_integration import set_inventory
 
 router = APIRouter()
+
+class BulkDeleteRequest(BaseModel):
+    product_ids: List[int]
+
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 if not BOT_TOKEN:
@@ -55,9 +65,16 @@ def push_to_telegram(product_ids: list[int] = Body(...)):
         )
 
         # ✅ BUY NOW BUTTON
+        BOT_USERNAME = "ShreSunBot"  # 🔥 FIX THIS
+
         reply_markup = {
             "inline_keyboard": [
-                [{"text": "🛒 Buy Now", "url": "https://t.me/YOUR_BOT_USERNAME"}]
+                [
+                    {
+                        "text": "Buy Now",
+                        "url": f"https://t.me/ShreSunBot?start=buy_{product.id}"
+                    }
+                ]
             ]
         }
 
@@ -72,7 +89,41 @@ def push_to_telegram(product_ids: list[int] = Body(...)):
         }
 
         response = requests.post(url, json=payload)
+
         data = response.json()
+
+        print("TELEGRAM RESPONSE:", data)
+
+        # ================= SAVE TO DB =================
+        if data.get("ok"):
+
+            message_id = data["result"]["message_id"]
+            chat_id = data["result"]["chat"]["id"]
+
+            log = TelegramSyncLogs(
+                product_id=product.id,
+                variant_id=None,  # or variant.id if available
+                chat_id=chat_id,
+                message_id=message_id,
+                action="PUSH",
+                sync_status="SUCCESS",
+                request_payload=payload,
+                response_payload=data
+            )
+
+            db.add(log)
+            db.commit()
+
+        else:
+            log = TelegramSyncLogs(
+                product_id=product.id,
+                action="PUSH",
+                sync_status="FAILED",
+                error_message=str(data)
+            )
+
+            db.add(log)
+            db.commit()
 
         msg_id = None
         if response.status_code == 200 and "result" in data:
@@ -92,9 +143,8 @@ def push_to_telegram(product_ids: list[int] = Body(...)):
         "not_found": not_found
     }
 
-
 # =====================================
-# 🤖 TELEGRAM WEBHOOK (UNCHANGED)
+# 🤖 TELEGRAM WEBHOOK (UNCHANGED except BUY FLOW)
 # =====================================
 @router.post("/webhook")
 async def telegram_webhook(request: Request):
@@ -155,43 +205,53 @@ async def telegram_webhook(request: Request):
                         )
                         send_variant(chat_id, v, caption, product_id)
 
+            # =====================================
+            # 🔥 UPDATED BUY FLOW (STRIPE INTEGRATION)
+            # =====================================
             elif data_value.startswith("buy_"):
                 variant_id = int(data_value.split("_")[1])
                 variant = db.query(Variant).filter(Variant.id == variant_id).first()
 
                 if variant:
-                    from app.models.order import Order
 
-                    new_order = Order(
-                        chat_id=chat_id,
-                        product_id=variant.product_id,
-                        variant_id=variant.id,
-                        product_name=variant.product.name,
-                        variant_name=f"{variant.variant_name}: {variant.variant_value}",
-                        price=variant.price,
-                        quantity=1,
-                        status="pending"
-                    )
+                    if variant.stock <= 0:
+                        send_message(chat_id, "❌ Out of stock")
+                        return
 
-                    db.add(new_order)
-                    db.commit()
+                    # ✅ IMPORT STRIPE SERVICE
+                    from app.utils.stripe_service import create_checkout_session
 
-                    send_message(chat_id, f"🛒 Order placed successfully for {variant.variant_name} ✅")
-                else:
-                    send_message(chat_id, "Variant not found ❌")
+                    product_data = {
+                        "name": f"{variant.product.name} ({variant.variant_value})",
+                        "price": variant.price
+                    }
 
-            elif data_value.startswith("details_"):
-                variant_id = int(data_value.split("_")[1])
-                variant = db.query(Variant).filter(Variant.id == variant_id).first()
+                    checkout_url = create_checkout_session(product_data)
 
-                if variant:
-                    msg = (
-                        f"📦 {variant.variant_name}: {variant.variant_value}\n"
-                        f"💰 ₹{variant.price}\n"
-                        f"📝 {variant.description or 'No description'}\n"
-                        f"📦 Stock: {variant.stock or 'N/A'}"
-                    )
-                    send_message(chat_id, msg)
+                    if not checkout_url:
+                        send_message(chat_id, "❌ Payment initialization failed")
+                        return
+
+                    # ✅ SEND PAYMENT BUTTON
+                    keyboard = [
+                        [{
+                            "text": "💳 Pay Now",
+                            "url": checkout_url
+                        }],
+                        [{
+                            "text": "🔙 Back to Variants",
+                            "callback_data": f"variants_{variant.product_id}"
+                        }]
+                    ]
+
+                    payload = {
+                        "chat_id": chat_id,
+                        "text": f"🛍 {variant.product.name}\n💰 ₹{variant.price}\n\nClick below to pay:",
+                        "reply_markup": {"inline_keyboard": keyboard}
+                    }
+
+                    requests.post(f"{TELEGRAM_API}/sendMessage", json=payload)
+
                 else:
                     send_message(chat_id, "Variant not found ❌")
 
@@ -199,10 +259,12 @@ async def telegram_webhook(request: Request):
             return {"ok": True}
 
         if "message" in data:
+            print("MESSAGE RECEIVED:", data)
+            
             chat_id = data["message"]["chat"]["id"]
             text = data["message"].get("text", "").strip()
 
-            if text == "/start":
+            if text.startswith("/start"):
                 send_buttons(chat_id)
 
             elif text == "/help" or text == "ℹ️ Help":
@@ -325,6 +387,58 @@ def send_variant(chat_id, variant, caption, product_id):
 
     requests.post(f"{TELEGRAM_API}/sendPhoto", json=payload)
 
+# =====================================
+# 🔄 AUTO UPDATE TELEGRAM MESSAGE AFTER STOCK CHANGE
+# =====================================
+def update_telegram_message(product_id: int):
+    db = SessionLocal()
+    try:
+        product = db.query(Product).filter(Product.id == product_id).first()
+
+        if not product:
+            return
+
+        # ❌ DELETE OLD MESSAGE
+        if product.telegram_message_id:
+            try:
+                delete_message_from_channel(product.telegram_message_id)
+            except:
+                pass
+
+        # ✅ REBUILD VARIANT TEXT
+        variant_text = ""
+        variants = db.query(Variant).filter(Variant.product_id == product.id).all()
+
+        if variants:
+            variant_text += "\n\n🔽 <b>Variants:</b>\n"
+            for v in variants:
+                variant_text += (
+                    f"\n🔹 {v.variant_name}: {v.variant_value}"
+                    f"\n💰 ₹{v.price}"
+                    f"\n📦 Stock: {v.stock}\n"
+                )
+
+        # ✅ NEW CAPTION WITH UPDATED STOCK
+        caption = (
+            f"🔄 <b>Stock Updated</b>\n\n"
+            f"📦 {product.name}\n"
+            f"📝 {product.description or 'No description'}\n"
+            f"💰 ₹{product.price}\n"
+            f"📦 Stock: {product.stock}"
+            f"{variant_text}"
+        )
+
+        # ✅ SEND NEW MESSAGE
+        msg_id = send_product_to_channel(product.image_url, caption)
+
+        if msg_id:
+            product.telegram_message_id = msg_id
+            db.commit()
+
+    except Exception as e:
+        print("Telegram update error:", str(e))
+    finally:
+        db.close()
 
 # =====================================
 # ❌ DELETE FROM TELEGRAM
@@ -338,15 +452,56 @@ def delete_from_telegram(product_id: int):
         if not product:
             return {"error": "Product not found"}
 
-        if not getattr(product, "telegram_message_id", None):
-            return {"error": "No Telegram message linked to this product"}
+        # ================= GET FROM LOG TABLE =================
+        logs = db.query(TelegramSyncLogs).filter(
+            TelegramSyncLogs.product_id == product_id,
+            TelegramSyncLogs.sync_status == "SUCCESS"
+        ).all()
 
-        delete_message_from_channel(product.telegram_message_id)
+        if not logs:
+            return {"error": "No Telegram messages found in logs"}
 
-        product.telegram_message_id = None
+        deleted = []
+        failed = []
+
+        BOT_TOKEN = "YOUR_BOT_TOKEN"
+        url = f"https://api.telegram.org/bot{BOT_TOKEN}/deleteMessage"
+
+        for log in logs:
+
+            payload = {
+                "chat_id": log.chat_id,
+                "message_id": log.message_id
+            }
+
+            response = requests.post(url, json=payload)
+            data = response.json()
+
+            if data.get("ok"):
+                log.action = "DELETE"
+                log.sync_status = "SUCCESS"
+                log.last_sync_at = func.now()
+                deleted.append(log.message_id)
+            else:
+                log.sync_status = "FAILED"
+                log.error_message = str(data)
+                failed.append(log.message_id)
+
+        # ================= OLD LOGIC (KEEP) =================
+        if getattr(product, "telegram_message_id", None):
+            try:
+                delete_message_from_channel(product.telegram_message_id)
+                product.telegram_message_id = None
+            except:
+                pass
+
         db.commit()
 
-        return {"message": "Product deleted from Telegram successfully"}
+        return {
+            "message": "Delete process completed",
+            "deleted": deleted,
+            "failed": failed
+        }
 
     except Exception as e:
         db.rollback()
@@ -412,14 +567,13 @@ def update_to_telegram(product_id: int):
 # =====================================
 # ❌ BULK DELETE FROM TELEGRAM ONLY (SAFE)
 # =====================================
-@router.post("/telegram/bulk-delete")
-def bulk_delete_from_telegram(product_ids: list[int] = Body(...)):
-    db = SessionLocal()
+@router.post("/bulk-delete")
+def bulk_delete_from_telegram(payload: BulkDeleteRequest, db: Session = Depends(get_db)):
 
     deleted = []
     failed = []
 
-    for pid in product_ids:
+    for pid in payload.product_ids:
         product = db.query(Product).filter(Product.id == pid).first()
 
         if not product:
@@ -433,7 +587,6 @@ def bulk_delete_from_telegram(product_ids: list[int] = Body(...)):
         try:
             delete_message_from_channel(product.telegram_message_id)
 
-            # ✅ ONLY CLEAR TELEGRAM FIELD (NOT DELETE PRODUCT)
             product.telegram_message_id = None
             db.commit()
 
@@ -441,8 +594,6 @@ def bulk_delete_from_telegram(product_ids: list[int] = Body(...)):
 
         except Exception as e:
             failed.append({"id": pid, "reason": str(e)})
-
-    db.close()
 
     return {
         "deleted": deleted,

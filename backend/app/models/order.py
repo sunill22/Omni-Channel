@@ -7,16 +7,29 @@ class Order(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
-    chat_id = Column(Integer, nullable=False)
+    platform = Column(String(50), default="shopify")
+    platform_order_id = Column(String(100), nullable=True)
 
-    product_id = Column(Integer, nullable=False)
+    customer_name = Column(String(255), nullable=True)
+    customer_email = Column(String(255), nullable=True)
+    customer_phone = Column(String(50), nullable=True)
+
+    payment_method = Column(String(50), nullable=True)
+    payment_status = Column(String(50), nullable=True)
+
+    chat_id = Column(Integer, nullable=True)
+
+    # 🔥 MAKE THESE SAFE
+    product_id = Column(Integer, nullable=True)
     variant_id = Column(Integer, nullable=True)
 
-    product_name = Column(String(255), nullable=False)
+    product_name = Column(String(255), nullable=True)
     variant_name = Column(String(255), nullable=True)
 
-    price = Column(Float, nullable=False)
+    price = Column(Float, nullable=True)
     quantity = Column(Integer, default=1)
+
+    total_price = Column(Float, nullable=True)
 
     status = Column(String(50), default="pending")
 

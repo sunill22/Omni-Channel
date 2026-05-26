@@ -22,7 +22,7 @@ const Sidebar = () => {
     { name: "Orders", path: "/orders", roles: ["ADMIN", "SUPER_ADMIN"] },
     { name: "Inventory", path: "/inventory", roles: ["ADMIN", "SUPER_ADMIN"] },
     { name: "Categories", path: "/categories", roles: ["ADMIN", "SUPER_ADMIN"] },
-    { name: "Customers", path: "/customers", roles: ["ADMIN", "SUPER_ADMIN"] },
+    { name: "Users", path: "/users", roles: ["ADMIN", "SUPER_ADMIN"] },
 
     // ✅ PLATFORM SYNC
     { name: "Platform Sync", path: "/platform-sync", roles: ["ADMIN", "SUPER_ADMIN"] },
